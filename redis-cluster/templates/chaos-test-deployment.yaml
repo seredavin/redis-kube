@@ -1,0 +1,43 @@
+{{- if .Values.chaosTest.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-chaos-test
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: chaos-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "redis-cluster.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: chaos-test
+  template:
+    metadata:
+      labels:
+        {{- include "redis-cluster.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: chaos-test
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/chaos-test-configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "redis-cluster.fullname" . }}-chaos-test
+      containers:
+        - name: chaos-test
+          image: "{{ .Values.chaosTest.image.repository }}:{{ .Values.chaosTest.image.tag }}"
+          imagePullPolicy: {{ .Values.chaosTest.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - /scripts/chaos-test.sh
+          resources:
+            {{- toYaml .Values.chaosTest.resources | nindent 12 }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "redis-cluster.fullname" . }}-chaos-test
+            defaultMode: 0755
+{{- end }}
+

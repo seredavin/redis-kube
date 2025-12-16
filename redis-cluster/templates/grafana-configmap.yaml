@@ -1,0 +1,82 @@
+{{- if .Values.grafana.install }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-grafana-config
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  grafana.ini: |
+    [analytics]
+    check_for_updates = false
+    reporting_enabled = false
+
+    [security]
+    admin_user = {{ .Values.grafana.adminUser }}
+    admin_password = {{ .Values.grafana.adminPassword }}
+
+    [users]
+    allow_sign_up = false
+    auto_assign_org = true
+    auto_assign_org_role = Viewer
+
+    [auth.anonymous]
+    enabled = false
+
+    [log]
+    mode = console
+    level = info
+
+    [paths]
+    data = /var/lib/grafana
+    logs = /var/log/grafana
+    plugins = /var/lib/grafana/plugins
+    provisioning = /etc/grafana/provisioning
+---
+{{- if .Values.prometheus.install }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-grafana-datasources
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: {{ .Values.grafana.datasources.prometheus.name }}
+        type: {{ .Values.grafana.datasources.prometheus.type }}
+        access: {{ .Values.grafana.datasources.prometheus.access }}
+        url: http://{{ include "redis-cluster.fullname" . }}-prometheus:{{ .Values.prometheus.port }}
+        isDefault: {{ .Values.grafana.datasources.prometheus.isDefault }}
+        editable: true
+        jsonData:
+          timeInterval: 30s
+{{- end }}
+---
+{{- if .Values.grafana.dashboards.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-grafana-dashboards
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: 'redis-dashboards'
+        orgId: 1
+        folder: 'Redis'
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 30
+        allowUiUpdates: true
+        options:
+          path: /var/lib/grafana/dashboards
+{{- end }}
+{{- end }}
+

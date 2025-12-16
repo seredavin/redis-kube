@@ -1,0 +1,39 @@
+# Пример конфигурации с включенными метриками (без установки Prometheus)
+# Используйте values-dev.yaml для dev окружения с установкой Prometheus
+# Используйте values-prod.yaml для production окружения
+
+cluster:
+  masters: 3
+
+redis:
+  image:
+    repository: redis-cluster
+    tag: "7.2.12"
+  memory: "512mb"
+
+# Не устанавливаем Prometheus (используем существующий)
+prometheus:
+  install: false
+
+# Включаем только экспорт метрик
+metrics:
+  exporter:
+    enabled: true
+  
+  # ServiceMonitor для Prometheus Operator
+  # Включить только если в кластере установлен Prometheus Operator
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    # Добавить лейблы для prometheus selector
+    # additionalLabels:
+    #   prometheus: kube-prometheus
+  
+  # PrometheusRule для алертов
+  # Включить только если в кластере установлен Prometheus Operator
+  prometheusRule:
+    enabled: false
+    # Добавить лейблы для prometheus selector
+    # additionalLabels:
+    #   prometheus: kube-prometheus

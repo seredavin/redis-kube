@@ -107,3 +107,234 @@ affinity:
           matchLabels:
             app: redis-cluster
         topologyKey: kubernetes.io/hostname
+
+## Prometheus installation
+prometheus:
+  # Install Prometheus server in the cluster (for dev environments)
+  # Set to false if Prometheus is already installed (production)
+  install: false
+
+  # Prometheus image
+  image:
+    repository: prom/prometheus
+    tag: "v2.48.0"
+    pullPolicy: IfNotPresent
+
+  # Prometheus service port
+  port: 9090
+
+  # Resources for Prometheus
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+  # Retention period
+  retention: "7d"
+
+  # Storage for Prometheus data
+  storage:
+    # Size of the persistent volume (if enabled)
+    size: "10Gi"
+    # Use emptyDir instead of PVC (data will be lost on restart)
+    useEmptyDir: true
+
+  # Scrape interval
+  scrapeInterval: "30s"
+
+  # Service type
+  service:
+    type: ClusterIP
+    # Set to LoadBalancer or NodePort for external access
+    # type: LoadBalancer
+
+## Grafana installation
+grafana:
+  # Install Grafana server in the cluster (for dev environments)
+  # Set to false if Grafana is already installed (production)
+  install: false
+
+  # Grafana image
+  image:
+    repository: grafana/grafana
+    tag: "10.2.3"
+    pullPolicy: IfNotPresent
+
+  # Grafana service port
+  port: 3000
+
+  # Resources for Grafana
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "128Mi"
+    limits:
+      cpu: "200m"
+      memory: "256Mi"
+
+  # Admin credentials
+  adminUser: admin
+  adminPassword: admin
+
+  # Service type
+  service:
+    type: ClusterIP
+    # Set to LoadBalancer or NodePort for external access
+    # type: LoadBalancer
+
+  # Automatically provision Prometheus datasource
+  # (only when prometheus.install: true)
+  datasources:
+    prometheus:
+      name: Prometheus
+      type: prometheus
+      access: proxy
+      isDefault: true
+
+  # Pre-installed dashboards
+  dashboards:
+    # Install Redis dashboards from grafana.com
+    enabled: true
+    # Redis Dashboard IDs to install automatically from grafana.com
+    importFromGrafanaCom:
+      - 21914  # Redis Cluster (comprehensive)
+      - 11835  # Redis Dashboard for Prometheus Redis Exporter
+      - 14615  # Redis Cluster (alternative)
+
+## Metrics export
+metrics:
+  # Enable Prometheus metrics export via redis_exporter sidecar
+  # This adds redis_exporter container to each Redis pod
+  exporter:
+    enabled: false
+
+    # redis_exporter image configuration
+    image:
+      repository: oliver006/redis_exporter
+      tag: "v1.55.0"
+      pullPolicy: IfNotPresent
+
+    # Port for metrics endpoint
+    port: 9121
+
+    # Resources for redis_exporter sidecar
+    resources:
+      requests:
+        cpu: "10m"
+        memory: "32Mi"
+      limits:
+        cpu: "50m"
+        memory: "64Mi"
+
+  # ServiceMonitor for Prometheus Operator
+  serviceMonitor:
+    # Create ServiceMonitor resource (requires Prometheus Operator)
+    enabled: false
+    # Scrape interval
+    interval: 30s
+    # Scrape timeout
+    scrapeTimeout: 10s
+    # Additional labels for ServiceMonitor
+    additionalLabels: {}
+    # Namespace where ServiceMonitor will be created (defaults to release namespace)
+    namespace: ""
+
+  # PrometheusRule for alerting
+  prometheusRule:
+    # Create PrometheusRule resource (requires Prometheus Operator)
+    enabled: false
+    # Additional labels for PrometheusRule
+    additionalLabels: {}
+    # Namespace where PrometheusRule will be created (defaults to release namespace)
+    namespace: ""
+    # Alert rules
+    rules:
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis instance down"
+          description: "Redis instance {{ $labels.instance }} is down"
+      
+      - alert: RedisClusterUnhealthy
+        expr: redis_cluster_state != 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis Cluster unhealthy"
+          description: "Redis Cluster state is not OK on {{ $labels.instance }}"
+      
+      - alert: RedisSlotsFailed
+        expr: redis_cluster_slots_fail > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis Cluster has failed slots"
+          description: "Redis Cluster has {{ $value }} failed slots on {{ $labels.instance }}"
+      
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory usage high"
+          description: "Redis memory usage is above 90% on {{ $labels.instance }}"
+      
+      - alert: RedisReplicationBroken
+        expr: redis_connected_slaves < 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis master has no replicas"
+          description: "Redis master {{ $labels.instance }} has no connected replicas"
+
+## Chaos Testing
+chaosTest:
+  # Enable chaos testing deployment
+  # This will create a pod that generates Redis workload and randomly kills pods
+  enabled: false
+
+  # Image with kubectl and redis-cli
+  # Using alpine-based image with both tools
+  image:
+    repository: alpine
+    tag: "3.19"
+    pullPolicy: IfNotPresent
+
+  # Resources for chaos testing pod
+  resources:
+    requests:
+      cpu: "10m"
+      memory: "32Mi"
+    limits:
+      cpu: "100m"
+      memory: "64Mi"
+
+  # Workload generation settings
+  workload:
+    # Number of operations per second
+    opsPerSecond: 100
+    # Key prefix for test data
+    keyPrefix: "chaos:test:"
+    # Value size in bytes
+    valueSize: 100
+
+  # Chaos settings
+  chaos:
+    # Enable pod killing (chaos)
+    enabled: true
+    # Minimum interval between pod kills (seconds)
+    minInterval: 60
+    # Maximum interval between pod kills (seconds)
+    maxInterval: 300
+    # Probability to kill cluster manager (0.0 - 1.0)
+    killManagerProbability: 0.3

@@ -4,10 +4,15 @@ metadata:
   name: {{ include "redis-cluster.fullname" . }}
   labels:
     {{- include "redis-cluster.labels" . | nindent 4 }}
-  {{- with .Values.service.annotations }}
   annotations:
+    {{- if .Values.metrics.exporter.enabled }}
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "{{ .Values.metrics.exporter.port }}"
+    prometheus.io/path: "/metrics"
+    {{- end }}
+    {{- with .Values.service.annotations }}
     {{- toYaml . | nindent 4 }}
-  {{- end }}
+    {{- end }}
 spec:
   type: {{ .Values.service.type }}
   ports:
@@ -15,5 +20,11 @@ spec:
       port: {{ .Values.redis.port }}
       targetPort: redis
       protocol: TCP
+    {{- if .Values.metrics.exporter.enabled }}
+    - name: metrics
+      port: {{ .Values.metrics.exporter.port }}
+      targetPort: metrics
+      protocol: TCP
+    {{- end }}
   selector:
     {{- include "redis-cluster.selectorLabels" . | nindent 4 }}

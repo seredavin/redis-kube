@@ -1,0 +1,47 @@
+# Dev окружение - с установкой Prometheus, Grafana и метриками
+
+cluster:
+  masters: 3
+
+redis:
+  image:
+    repository: redis-cluster
+    tag: "7.2.12"
+  memory: "512mb"
+
+# Установить Prometheus в кластер
+prometheus:
+  install: true
+  retention: "3d"  # Короткая ретенция для dev
+  storage:
+    useEmptyDir: true  # Без персистентности в dev
+  service:
+    type: ClusterIP
+
+# Установить Grafana в кластер
+grafana:
+  install: true
+  adminUser: admin
+  adminPassword: admin  # Изменить для prod!
+  service:
+    type: ClusterIP
+  dashboards:
+    enabled: true
+    # Автоматически импортировать дашборды с grafana.com
+    importFromGrafanaCom:
+      - 21914  # Redis Cluster (comprehensive)
+      - 11835  # Redis Dashboard for Prometheus Redis Exporter
+      - 14615  # Redis Cluster (alternative)
+
+# Включить экспорт метрик
+metrics:
+  exporter:
+    enabled: true
+  
+  # ServiceMonitor и PrometheusRule не нужны,
+  # т.к. используем встроенный Prometheus
+  serviceMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+

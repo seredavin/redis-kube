@@ -1,0 +1,121 @@
+{{- if and .Values.grafana.install .Values.grafana.dashboards.enabled (gt (len .Values.grafana.dashboards.importFromGrafanaCom) 0) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-grafana-dashboard-importer
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana-dashboard-importer
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "redis-cluster.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: grafana-dashboard-importer
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: dashboard-importer
+          image: alpine:3.19
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              
+              echo "=========================================="
+              echo "Grafana Dashboard Importer"
+              echo "=========================================="
+              
+              # Установка зависимостей
+              echo "Installing dependencies..."
+              apk add --no-cache curl jq bash > /dev/null 2>&1
+              
+              GRAFANA_URL="http://{{ include "redis-cluster.fullname" . }}-grafana:{{ .Values.grafana.port }}"
+              GRAFANA_USER="{{ .Values.grafana.adminUser }}"
+              GRAFANA_PASS="{{ .Values.grafana.adminPassword }}"
+              
+              # Ждем пока Grafana станет доступна
+              echo "Waiting for Grafana to be ready..."
+              max_attempts=60
+              attempt=0
+              
+              while [ $attempt -lt $max_attempts ]; do
+                if curl -s -f "$GRAFANA_URL/api/health" > /dev/null 2>&1; then
+                  echo "Grafana is ready!"
+                  break
+                fi
+                attempt=$((attempt + 1))
+                echo "Attempt $attempt/$max_attempts - waiting..."
+                sleep 5
+              done
+              
+              if [ $attempt -eq $max_attempts ]; then
+                echo "ERROR: Grafana did not become ready in time"
+                exit 1
+              fi
+              
+              # Импортируем дашборды
+              {{- range .Values.grafana.dashboards.importFromGrafanaCom }}
+              echo ""
+              echo "Importing dashboard ID: {{ . }}"
+              
+              # Скачиваем JSON дашборда с grafana.com
+              dashboard_json=$(curl -s "https://grafana.com/api/dashboards/{{ . }}/revisions/latest/download")
+              
+              if [ -z "$dashboard_json" ]; then
+                echo "ERROR: Failed to download dashboard {{ . }}"
+                continue
+              fi
+              
+              # Подготавливаем JSON для импорта (убираем ID и добавляем datasource)
+              import_json=$(echo "$dashboard_json" | jq '{
+                dashboard: (. | del(.id, .__inputs, .__requires) | .uid = "imported-{{ . }}"),
+                overwrite: true,
+                inputs: [],
+                folderId: 0
+              }')
+              
+              # Импортируем в Grafana
+              response=$(curl -s -w "\n%{http_code}" \
+                -u "$GRAFANA_USER:$GRAFANA_PASS" \
+                -H "Content-Type: application/json" \
+                -X POST \
+                "$GRAFANA_URL/api/dashboards/import" \
+                -d "$import_json")
+              
+              http_code=$(echo "$response" | tail -n1)
+              response_body=$(echo "$response" | sed '$d')
+              
+              if [ "$http_code" = "200" ] || [ "$http_code" = "412" ]; then
+                dashboard_url=$(echo "$response_body" | jq -r '.importedUrl // .url // empty')
+                if [ -n "$dashboard_url" ]; then
+                  echo "✅ Successfully imported dashboard {{ . }}"
+                  echo "   URL: $GRAFANA_URL$dashboard_url"
+                else
+                  echo "✅ Dashboard {{ . }} already exists or imported"
+                fi
+              else
+                echo "⚠️  Failed to import dashboard {{ . }} (HTTP $http_code)"
+                echo "   Response: $response_body"
+              fi
+              {{- end }}
+              
+              echo ""
+              echo "=========================================="
+              echo "Dashboard import completed!"
+              echo "=========================================="
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+{{- end }}
+

@@ -1,0 +1,63 @@
+# Dev окружение с Prometheus, Grafana, метриками и chaos testing
+
+cluster:
+  masters: 3
+
+redis:
+  image:
+    repository: redis-cluster
+    tag: "7.2.12"
+  memory: "512mb"
+
+# Установить Prometheus в кластер
+prometheus:
+  install: true
+  retention: "3d"
+  storage:
+    useEmptyDir: true
+  service:
+    type: ClusterIP
+
+# Установить Grafana в кластер
+grafana:
+  install: true
+  adminUser: admin
+  adminPassword: admin
+  service:
+    type: ClusterIP
+  dashboards:
+    enabled: true
+    # Автоматически импортировать дашборды с grafana.com
+    importFromGrafanaCom:
+      - 21914  # Redis Cluster (comprehensive)
+      - 11835  # Redis Dashboard for Prometheus Redis Exporter
+      - 14615  # Redis Cluster (alternative)
+
+# Включить экспорт метрик
+metrics:
+  exporter:
+    enabled: true
+  serviceMonitor:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+# Включить chaos testing
+chaosTest:
+  enabled: true
+  
+  workload:
+    # 100 операций в секунду
+    opsPerSecond: 100
+    keyPrefix: "chaos:test:"
+    valueSize: 100
+  
+  chaos:
+    # Включить убийство подов
+    enabled: true
+    # Убивать поды каждые 1-5 минут
+    minInterval: 60
+    maxInterval: 300
+    # 30% шанс убить cluster manager вместо Redis пода
+    killManagerProbability: 0.3
+

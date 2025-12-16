@@ -1,0 +1,169 @@
+{{- if .Values.chaosTest.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-chaos-test
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: chaos-test
+data:
+  chaos-test.sh: |
+    #!/bin/sh
+    set -e
+
+    echo "=========================================="
+    echo "Redis Cluster Chaos Testing"
+    echo "=========================================="
+    echo "Installing dependencies..."
+    
+    # Установка необходимых пакетов
+    apk add --no-cache redis bash curl > /dev/null 2>&1
+    
+    # Установка kubectl
+    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" > /dev/null 2>&1
+    chmod +x kubectl
+    mv kubectl /usr/local/bin/
+    
+    echo "Dependencies installed successfully"
+    echo ""
+    echo "Workload: {{ .Values.chaosTest.workload.opsPerSecond }} ops/sec"
+    echo "Chaos: {{ .Values.chaosTest.chaos.enabled }}"
+    echo "Kill interval: {{ .Values.chaosTest.chaos.minInterval }}-{{ .Values.chaosTest.chaos.maxInterval }}s"
+    echo "Manager kill probability: {{ .Values.chaosTest.chaos.killManagerProbability }}"
+    echo "=========================================="
+
+    REDIS_HOST="{{ include "redis-cluster.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local"
+    REDIS_PORT={{ .Values.redis.port }}
+    NAMESPACE="{{ .Release.Namespace }}"
+    OPS_PER_SEC={{ .Values.chaosTest.workload.opsPerSecond }}
+    KEY_PREFIX="{{ .Values.chaosTest.workload.keyPrefix }}"
+    VALUE_SIZE={{ .Values.chaosTest.workload.valueSize }}
+    CHAOS_ENABLED={{ .Values.chaosTest.chaos.enabled }}
+    MIN_INTERVAL={{ .Values.chaosTest.chaos.minInterval }}
+    MAX_INTERVAL={{ .Values.chaosTest.chaos.maxInterval }}
+    KILL_MANAGER_PROB={{ .Values.chaosTest.chaos.killManagerProbability }}
+
+    # Счетчики
+    TOTAL_OPS=0
+    SUCCESSFUL_OPS=0
+    FAILED_OPS=0
+    KILLED_PODS=0
+
+    # Функция генерации случайной строки
+    random_string() {
+      length=$1
+      cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w $length | head -n 1
+    }
+
+    # Функция генерации нагрузки
+    generate_workload() {
+      key="${KEY_PREFIX}$(random_string 10)"
+      value=$(random_string $VALUE_SIZE)
+      
+      # SET операция
+      if redis-cli -h $REDIS_HOST -p $REDIS_PORT -c SET "$key" "$value" > /dev/null 2>&1; then
+        SUCCESSFUL_OPS=$((SUCCESSFUL_OPS + 1))
+      else
+        FAILED_OPS=$((FAILED_OPS + 1))
+      fi
+      
+      # GET операция
+      if redis-cli -h $REDIS_HOST -p $REDIS_PORT -c GET "$key" > /dev/null 2>&1; then
+        SUCCESSFUL_OPS=$((SUCCESSFUL_OPS + 1))
+      else
+        FAILED_OPS=$((FAILED_OPS + 1))
+      fi
+      
+      TOTAL_OPS=$((TOTAL_OPS + 2))
+    }
+
+    # Функция убийства случайного пода
+    kill_random_pod() {
+      echo ""
+      echo "🔥 CHAOS: Killing random pod..."
+      
+      # Решаем, убивать ли cluster manager
+      rand=$(awk -v min=0 -v max=100 'BEGIN{srand(); print int(min+rand()*(max-min+1))}')
+      threshold=$(awk -v prob=$KILL_MANAGER_PROB 'BEGIN{print int(prob * 100)}')
+      
+      if [ $rand -lt $threshold ]; then
+        # Убиваем cluster manager
+        manager_pod=$(kubectl get pods -n $NAMESPACE -l app.kubernetes.io/component=cluster-manager -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+        if [ -n "$manager_pod" ]; then
+          echo "🎯 Target: Cluster Manager ($manager_pod)"
+          kubectl delete pod $manager_pod -n $NAMESPACE --grace-period=0 --force 2>/dev/null || true
+          KILLED_PODS=$((KILLED_PODS + 1))
+          echo "✅ Killed cluster manager pod"
+        fi
+      else
+        # Убиваем случайный Redis под
+        redis_pods=$(kubectl get pods -n $NAMESPACE -l app=redis-cluster -o jsonpath='{.items[*].metadata.name}' 2>/dev/null)
+        if [ -n "$redis_pods" ]; then
+          # Конвертируем строку в массив
+          set -- $redis_pods
+          pods_count=$#
+          if [ $pods_count -gt 0 ]; then
+            random_index=$(awk -v max=$pods_count 'BEGIN{srand(); print int(rand()*max)+1}')
+            target_pod=$(echo $redis_pods | awk -v idx=$random_index '{print $idx}')
+            echo "🎯 Target: Redis pod ($target_pod)"
+            kubectl delete pod $target_pod -n $NAMESPACE --grace-period=0 --force 2>/dev/null || true
+            KILLED_PODS=$((KILLED_PODS + 1))
+            echo "✅ Killed Redis pod"
+          fi
+        fi
+      fi
+      
+      # Следующее убийство через случайный интервал
+      next_kill=$((MIN_INTERVAL + $(awk -v min=0 -v max=$((MAX_INTERVAL - MIN_INTERVAL)) 'BEGIN{srand(); print int(rand()*max)}')))
+      echo "⏰ Next chaos in ${next_kill}s"
+      echo ""
+    }
+
+    # Фоновый процесс для chaos
+    chaos_loop() {
+      while true; do
+        interval=$((MIN_INTERVAL + $(awk -v min=0 -v max=$((MAX_INTERVAL - MIN_INTERVAL)) 'BEGIN{srand(); print int(rand()*max)}')))
+        sleep $interval
+        kill_random_pod
+      done
+    }
+
+    # Запуск chaos в фоне
+    if [ "$CHAOS_ENABLED" = "true" ]; then
+      echo "Starting chaos loop in background..."
+      chaos_loop &
+      CHAOS_PID=$!
+    fi
+
+    # Основной цикл генерации нагрузки
+    echo "Starting workload generation..."
+    echo ""
+
+    LAST_STATS_TIME=$(date +%s)
+    STATS_INTERVAL=10
+
+    while true; do
+      # Генерируем операции последовательно (чтобы не создавать слишком много процессов)
+      i=1
+      while [ $i -le $OPS_PER_SEC ]; do
+        generate_workload
+        i=$((i + 1))
+      done
+      
+      # Статистика каждые 10 секунд
+      CURRENT_TIME=$(date +%s)
+      if [ $((CURRENT_TIME - LAST_STATS_TIME)) -ge $STATS_INTERVAL ]; then
+        success_rate=0
+        if [ $TOTAL_OPS -gt 0 ]; then
+          success_rate=$(awk -v succ=$SUCCESSFUL_OPS -v total=$TOTAL_OPS 'BEGIN{printf "%.2f", (succ/total)*100}')
+        fi
+        
+        echo "📊 Stats: Total=$TOTAL_OPS Success=$SUCCESSFUL_OPS Failed=$FAILED_OPS Rate=${success_rate}% KilledPods=$KILLED_PODS"
+        LAST_STATS_TIME=$CURRENT_TIME
+      fi
+      
+      # Ждем секунду до следующего пакета
+      sleep 1
+    done
+{{- end }}
+

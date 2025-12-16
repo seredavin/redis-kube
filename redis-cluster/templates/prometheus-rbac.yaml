@@ -1,0 +1,49 @@
+{{- if .Values.prometheus.install }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-prometheus
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-prometheus
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+rules:
+  - apiGroups: [""]
+    resources:
+      - nodes
+      - nodes/proxy
+      - services
+      - endpoints
+      - pods
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources:
+      - configmaps
+    verbs: ["get"]
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-prometheus
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "redis-cluster.fullname" . }}-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "redis-cluster.fullname" . }}-prometheus
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+

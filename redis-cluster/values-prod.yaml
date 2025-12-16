@@ -1,0 +1,42 @@
+# Production окружение - без Prometheus (уже установлен), только метрики
+
+cluster:
+  masters: 3
+
+redis:
+  image:
+    repository: your-registry/redis-cluster
+    tag: "7.2.12"
+  memory: "1024mb"
+
+# Не устанавливаем Prometheus (уже есть в проде)
+prometheus:
+  install: false
+
+# Включаем только экспорт метрик
+metrics:
+  exporter:
+    enabled: true
+  
+  # Если в проде используется Prometheus Operator, включить:
+  serviceMonitor:
+    enabled: true
+    additionalLabels:
+      # Лейблы для того чтобы Prometheus подхватил ServiceMonitor
+      # prometheus: kube-prometheus
+  
+  prometheusRule:
+    enabled: true
+    additionalLabels:
+      # Лейблы для того чтобы Prometheus подхватил PrometheusRule
+      # prometheus: kube-prometheus
+
+# Увеличенные ресурсы для prod
+resources:
+  requests:
+    cpu: "200m"
+    memory: "1Gi"
+  limits:
+    cpu: "2000m"
+    memory: "1Gi"
+
