@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-config
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+data:
+  redis.conf: |
+    # Redis Cluster Configuration - In-Memory Mode
+
+    # Cluster settings
+    cluster-enabled yes
+    cluster-config-file /data/nodes.conf
+    cluster-node-timeout {{ .Values.redis.clusterNodeTimeout }}
+    cluster-require-full-coverage no
+
+    # Disable ALL persistence - pure in-memory
+    save ""
+    appendonly no
+
+    # Network settings
+    bind 0.0.0.0
+    port {{ .Values.redis.port }}
+    cluster-announce-port {{ .Values.redis.port }}
+    cluster-announce-bus-port {{ add .Values.redis.port 10000 }}
+
+    # Memory management
+    maxmemory {{ .Values.redis.memory }}
+    maxmemory-policy {{ .Values.redis.maxmemoryPolicy }}
+
+    # Security
+    protected-mode no
+
+    # Performance
+    tcp-backlog 511
+    timeout 0
+    tcp-keepalive 300
+
+    # Logging
+    loglevel {{ .Values.redis.logLevel }}
+
+    # Disable RDB and AOF explicitly
+    stop-writes-on-bgsave-error no
+    rdbcompression no
+    rdbchecksum no

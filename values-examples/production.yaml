@@ -1,0 +1,38 @@
+# Production environment configuration
+# Высокопроизводительный кластер для продакшн-нагрузок
+
+cluster:
+  masters: 6  # 6 мастеров + 6 реплик = 12 подов
+  initTimeout: 180
+
+redis:
+  memory: "2gb"
+  maxmemoryPolicy: "allkeys-lru"
+  logLevel: "notice"
+  clusterNodeTimeout: 5000
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "2Gi"
+  limits:
+    cpu: "2000m"
+    memory: "2Gi"
+
+storage:
+  useMemory: true  # Максимальная производительность
+  sizeLimit: "2Gi"
+
+# Anti-affinity для распределения по разным нодам
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+    - labelSelector:
+        matchLabels:
+          app: redis-cluster
+      topologyKey: kubernetes.io/hostname
+
+# Аннотации для мониторинга
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "6379"

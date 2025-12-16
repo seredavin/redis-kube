@@ -1,0 +1,27 @@
+# High-memory configuration
+# Для сценариев с большими объемами данных в кэше
+
+cluster:
+  masters: 3
+  initTimeout: 120
+
+redis:
+  memory: "8gb"  # 8GB на под
+  maxmemoryPolicy: "allkeys-lru"
+  logLevel: "notice"
+
+resources:
+  requests:
+    cpu: "1000m"
+    memory: "8Gi"
+  limits:
+    cpu: "4000m"
+    memory: "8Gi"
+
+storage:
+  useMemory: true
+  sizeLimit: "8Gi"
+
+# Требовать ноды с достаточным количеством памяти
+nodeSelector:
+  node.kubernetes.io/instance-type: "memory-optimized"

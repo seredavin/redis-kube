@@ -1,0 +1,109 @@
+# Redis Cluster Configuration
+
+## Cluster settings
+cluster:
+  # Number of master nodes (total pods will be masters * 2, because each master has 1 replica)
+  masters: 3
+
+  # Cluster initialization timeout in seconds
+  initTimeout: 120
+
+## Cluster Manager settings
+clusterManager:
+  # Enable cluster manager deployment
+  enabled: true
+
+  # Health check interval in seconds
+  checkInterval: 30
+
+  # Resources for cluster manager pod
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+
+## Redis configuration
+redis:
+  # Redis custom image with embedded scripts
+  # Build and push the custom image from ./docker/ directory
+  # Example: your-registry/redis-cluster:7.2.12
+  image:
+    repository: redis
+    tag: "7.2-alpine"
+    pullPolicy: IfNotPresent
+    # IMPORTANT: Replace with your custom image after building from ./docker/
+    # repository: your-registry/redis-cluster
+    # tag: "7.2.12"
+
+  # Memory limit per pod (used for maxmemory setting)
+  # Use Redis format: mb, gb (not Kubernetes format Mi, Gi)
+  memory: "512mb"
+
+  # Memory eviction policy
+  maxmemoryPolicy: "allkeys-lru"
+
+  # Redis port
+  port: 6379
+
+  # Cluster node timeout in milliseconds
+  clusterNodeTimeout: 5000
+
+  # Log level: debug, verbose, notice, warning
+  logLevel: "notice"
+
+## Resources
+resources:
+  requests:
+    cpu: "100m"
+    memory: "512Mi"
+  limits:
+    cpu: "1000m"
+    memory: "512Mi"
+
+## Storage
+storage:
+  # Use memory-backed emptyDir for maximum speed
+  # Set to false to use disk-backed emptyDir
+  useMemory: true
+
+  # Size limit for emptyDir (only applies when useMemory: true)
+  sizeLimit: "512Mi"
+
+## Service
+service:
+  # Service type
+  type: ClusterIP
+
+  # Annotations for service
+  annotations: {}
+
+## Pod settings
+podAnnotations: {}
+podLabels: {}
+
+## Security context
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 999
+  fsGroup: 999
+
+## Node selector
+nodeSelector: {}
+
+## Tolerations
+tolerations: []
+
+## Affinity
+affinity:
+  # Anti-affinity to spread pods across nodes
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        labelSelector:
+          matchLabels:
+            app: redis-cluster
+        topologyKey: kubernetes.io/hostname

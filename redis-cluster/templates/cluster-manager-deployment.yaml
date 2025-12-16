@@ -1,0 +1,86 @@
+{{- if .Values.clusterManager.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "redis-cluster.fullname" . }}-manager
+  labels:
+    {{- include "redis-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cluster-manager
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "redis-cluster.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: cluster-manager
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "redis-cluster.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: cluster-manager
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      restartPolicy: Always
+      containers:
+        - name: cluster-manager
+          image: "{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
+          imagePullPolicy: {{ .Values.redis.image.pullPolicy }}
+          args:
+            - /usr/local/bin/cluster-manager.sh
+          env:
+            - name: REDIS_CLUSTER_REPLICAS
+              value: "{{ include "redis-cluster.replicas" . }}"
+            - name: REDIS_CLUSTER_MASTERS
+              value: "{{ .Values.cluster.masters }}"
+            - name: REDIS_PORT
+              value: "{{ .Values.redis.port }}"
+            - name: REDIS_FIRST_NODE
+              value: "{{ include "redis-cluster.fullname" . }}-0.{{ include "redis-cluster.fullname" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local"
+            - name: REDIS_CLUSTER_NODES
+              value: "{{ include "redis-cluster.nodes" . }}"
+            - name: REDIS_CHECK_INTERVAL
+              value: "{{ .Values.clusterManager.checkInterval }}"
+            - name: REDIS_INIT_TIMEOUT
+              value: "{{ .Values.cluster.initTimeout }}"
+          resources:
+            {{- toYaml .Values.clusterManager.resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - "ps aux | grep -v grep | grep -q cluster-manager.sh"
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - redis-cli
+                - -h
+                - {{ include "redis-cluster.fullname" . }}-0.{{ include "redis-cluster.fullname" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local
+                - -p
+                - "{{ .Values.redis.port }}"
+                - ping
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

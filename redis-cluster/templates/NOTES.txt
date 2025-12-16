@@ -1,0 +1,58 @@
+==========================================
+Redis Cluster has been deployed!
+==========================================
+
+Cluster Configuration:
+- Masters: {{ .Values.cluster.masters }}
+- Total Pods: {{ include "redis-cluster.replicas" . }} ({{ .Values.cluster.masters }} masters + {{ .Values.cluster.masters }} replicas)
+- Memory per pod: {{ .Values.redis.memory }}
+- Storage mode: {{ if .Values.storage.useMemory }}In-Memory (RAM){{ else }}Disk-backed{{ end }}
+
+The cluster manager is running and monitoring the cluster. Check its status:
+
+  kubectl get deployment {{ include "redis-cluster.fullname" . }}-manager -n {{ .Release.Namespace }}
+  kubectl logs -f deployment/{{ include "redis-cluster.fullname" . }}-manager -n {{ .Release.Namespace }}
+
+To connect to the Redis Cluster:
+
+  1. From within the cluster:
+
+     redis-cli -h {{ include "redis-cluster.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local -p {{ .Values.redis.port }} -c
+
+  2. Using port-forward from your local machine:
+
+     kubectl port-forward svc/{{ include "redis-cluster.fullname" . }} {{ .Values.redis.port }}:{{ .Values.redis.port }} -n {{ .Release.Namespace }}
+     redis-cli -p {{ .Values.redis.port }} -c
+
+To check cluster status:
+
+  kubectl exec -it {{ include "redis-cluster.fullname" . }}-0 -n {{ .Release.Namespace }} -- redis-cli cluster info
+  kubectl exec -it {{ include "redis-cluster.fullname" . }}-0 -n {{ .Release.Namespace }} -- redis-cli cluster nodes
+
+To test the cluster:
+
+  # Set a key
+  kubectl exec -it {{ include "redis-cluster.fullname" . }}-0 -n {{ .Release.Namespace }} -- redis-cli -c set mykey "Hello Redis Cluster"
+
+  # Get a key
+  kubectl exec -it {{ include "redis-cluster.fullname" . }}-0 -n {{ .Release.Namespace }} -- redis-cli -c get mykey
+
+To scale the cluster (add more masters):
+
+  helm upgrade {{ .Release.Name }} ./redis-cluster \
+    --set cluster.masters=6 \
+    --reuse-values
+
+  # Then manually rebalance slots:
+  kubectl exec -it {{ include "redis-cluster.fullname" . }}-0 -n {{ .Release.Namespace }} -- \
+    redis-cli --cluster rebalance {{ include "redis-cluster.fullname" . }}-0.{{ include "redis-cluster.fullname" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.redis.port }}
+
+⚠️  IMPORTANT NOTES:
+- This is an IN-MEMORY cluster - all data is lost on pod restart
+- Designed for production cache workloads where data persistence is not required
+- The cluster manager automatically monitors and recovers the cluster if nodes fail
+- Cluster manager checks health every {{ .Values.clusterManager.checkInterval }} seconds
+- If cluster becomes unhealthy, it will automatically be recreated (data will be lost)
+- Use this for caching, session storage, or any ephemeral data
+
+For more information, visit: https://redis.io/docs/manual/scaling/

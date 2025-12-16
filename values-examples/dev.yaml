@@ -1,0 +1,23 @@
+# Development environment configuration
+# Минимальные ресурсы для локальной разработки
+
+cluster:
+  masters: 3
+  initTimeout: 60
+
+redis:
+  memory: "256mb"
+  maxmemoryPolicy: "allkeys-lru"
+  logLevel: "verbose"
+
+resources:
+  requests:
+    cpu: "50m"
+    memory: "256Mi"
+  limits:
+    cpu: "500m"
+    memory: "256Mi"
+
+storage:
+  useMemory: false  # Использовать диск для экономии RAM
+  sizeLimit: "256Mi"
